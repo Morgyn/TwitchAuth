@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Twitch Auth Redirect</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;margin:24px;color:#111}
+    .card{max-width:760px;margin:auto;border-radius:8px;padding:20px;border:1px solid #e6e6e6;box-shadow:0 4px 12px rgba(0,0,0,0.04)}
+    label{display:block;margin-top:12px;font-weight:600}
+    input[type=text]{width:100%;padding:8px;margin-top:6px;border:1px solid #ccc;border-radius:6px}
+    button{margin-top:12px;padding:10px 14px;border-radius:6px;border:none;background:#6441a5;color:#fff;font-weight:600;cursor:pointer}
+    pre{background:#f7f7f7;padding:12px;border-radius:6px;overflow:auto}
+    .muted{color:#666;font-size:0.95rem}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Twitch Auth Helper</h1>
+    <p class="muted">This page helps you request a Twitch auth code and show it when Twitch redirects back.</p>
+
+    <div id="start" aria-live="polite">
+      <p>Open a link like:</p>
+      <pre>https://&lt;your-gh-user&gt;.github.io/twitchAuth#cid=YOUR_CLIENT_ID?scope=scope1%20scope2</pre>
+      <p class="muted">You can also fill the form below and click "Start Authorization".</p>
+      <label for="clientId">Client ID</label>
+      <input id="clientId" type="text" placeholder="Enter Twitch client id" />
+      <label for="scopes">Scopes (space-separated)</label>
+      <input id="scopes" type="text" placeholder="user:read:email chat:read" />
+      <button id="startBtn">Start Authorization</button>
+    </div>
+
+    <div id="result" style="display:none">
+      <h2>Authorization Result</h2>
+      <div id="message"></div>
+      <div id="codeBox" style="margin-top:12px;display:none">
+        <label>Auth Code</label>
+        <pre id="code"></pre>
+        <button id="copyBtn">Copy code</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      function parseFragmentAsParams(hash){
+        if(!hash) return new URLSearchParams();
+        let s = hash.replace(/^#/, '');
+        // Accept formats like: #cid=ABC?scope=a%20b  -> convert first ? to &
+        s = s.replace('?','&');
+        return new URLSearchParams(s);
+      }
+
+      function parseQueryParams(){
+        return new URLSearchParams(window.location.search);
+      }
+
+      function startAuth(clientId, scopes){
+        const redirectUri = window.location.origin + window.location.pathname;
+        const scopeParam = scopes && scopes.length ? encodeURIComponent(scopes.join(' ')) : '';
+        const url = `https://id.twitch.tv/oauth2/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scopeParam}`;
+        window.location.href = url;
+      }
+
+      function showCode(code){
+        document.getElementById('start').style.display = 'none';
+        document.getElementById('result').style.display = '';
+        document.getElementById('message').textContent = 'Received an authorization code from Twitch. Copy it into your app.';
+        document.getElementById('codeBox').style.display = '';
+        document.getElementById('code').textContent = code;
+      }
+
+      function showError(msg){
+        document.getElementById('start').style.display = 'none';
+        document.getElementById('result').style.display = '';
+        document.getElementById('message').textContent = msg;
+      }
+
+      document.getElementById('startBtn').addEventListener('click', function(){
+        const cid = document.getElementById('clientId').value.trim();
+        const scopes = document.getElementById('scopes').value.trim().split(/[\s,]+/).filter(Boolean);
+        if(!cid){ alert('Client ID required'); return; }
+        startAuth(cid, scopes);
+      });
+
+      document.getElementById('copyBtn').addEventListener('click', function(){
+        const code = document.getElementById('code').textContent;
+        if(!code) return;
+        navigator.clipboard && navigator.clipboard.writeText(code).then(function(){
+          alert('Code copied to clipboard');
+        }, function(){ alert('Copy failed'); });
+      });
+
+      // If Twitch redirected back, it will include ?code=... in the query
+      const q = parseQueryParams();
+      const code = q.get('code');
+      const error = q.get('error') || q.get('error_description');
+      if(code){
+        showCode(code);
+        return;
+      }
+      if(error){
+        showError('Error from Twitch: ' + error);
+        return;
+      }
+
+      // Otherwise, if the incoming URL fragment contains cid, begin auth automatically
+      const fragParams = parseFragmentAsParams(window.location.hash);
+      const cidFromFrag = fragParams.get('cid') || fragParams.get('client_id') || fragParams.get('clientid');
+      if(cidFromFrag){
+        const scopesRaw = fragParams.get('scope') || fragParams.get('scopes') || '';
+        const scopesArr = scopesRaw ? scopesRaw.split(/[\s,+]+/).filter(Boolean) : [];
+        // Redirect immediately to Twitch authorize endpoint
+        startAuth(cidFromFrag, scopesArr);
+        return;
+      }
+
+      // No code and no cid in fragment: leave the form visible for manual start
+    })();
+  </script>
+</body>
+</html>
